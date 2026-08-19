@@ -1,0 +1,1717 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>🦖 怪兽大作战 V8</title>
+    <style>
+        :root {
+            --bg-dark: #0a0a1f;
+            --bg-panel: rgba(25,25,45,0.85);
+            --grid-bg: rgba(30,30,55,0.9);
+            --hole-dark: #0d0d1a;
+            --text-primary: #f8f0e0;
+            --text-glow: #ffd700;
+            --accent-gold: #ffd700;
+            --accent-red: #ff3b3b;
+            --accent-green: #4ade80;
+            --accent-blue: #60a5fa;
+            --accent-purple: #c084fc;
+            --accent-orange: #ff9f1a;
+            --accent-cyan: #22d3ee;
+            --cell-size: clamp(90px, 22vw, 150px);
+            --grid-gap: clamp(8px, 2vw, 14px);
+            --monster-size: clamp(50px, 11vw, 80px);
+            --hole-width: clamp(70px, 15vw, 105px);
+            --hole-height: clamp(24px, 6vw, 36px);
+            --neon-glow: 0 0 15px rgba(255,215,0,0.6),0 0 30px rgba(255,215,0,0.3);
+            --panel-border: 1px solid rgba(255,255,255,0.12);
+            --card-shadow: 0 8px 32px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.08);
+            --disappear-duration: 200ms;
+            --max-sound-concurrent: 4;
+            --pause-combo-grace: 5000;
+            --skull-warning-duration: 600;
+            --score-scale-duration: 150;
+            --end-delay: 500;
+        }
+        * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
+        html, body { overflow-x:hidden; width:100%; }
+        body {
+            background: var(--bg-dark);
+            background-image: radial-gradient(ellipse at 20% 50%, rgba(120,40,180,0.35) 0%, transparent 60%), radial-gradient(ellipse at 80% 20%, rgba(40,80,200,0.3) 0%, transparent 50%), radial-gradient(ellipse at 50% 80%, rgba(10,120,80,0.25) 0%, transparent 50%), linear-gradient(135deg, #0a0a1f 0%, #1a1a3e 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
+            overflow: hidden;
+            touch-action: manipulation;
+            position: relative;
+        }
+        body::before {
+            content: '';
+            position: fixed;
+            top:0; left:0; right:0; bottom:0;
+            background-image: radial-gradient(1.5px 1.5px at 10% 20%, rgba(255,255,255,0.8) 50%, transparent 50%), radial-gradient(1px 1px at 30% 70%, rgba(255,255,255,0.6) 50%, transparent 50%), radial-gradient(2px 2px at 55% 30%, rgba(255,255,255,0.9) 50%, transparent 50%), radial-gradient(1.5px 1.5px at 75% 60%, rgba(255,255,255,0.5) 50%, transparent 50%), radial-gradient(1px 1px at 90% 15%, rgba(255,255,255,0.7) 50%, transparent 50%), radial-gradient(2px 2px at 45% 90%, rgba(255,255,255,0.4) 50%, transparent 50%), radial-gradient(1px 1px at 5% 50%, rgba(255,255,255,0.6) 50%, transparent 50%), radial-gradient(1.5px 1.5px at 85% 85%, rgba(255,255,255,0.8) 50%, transparent 50%), radial-gradient(1px 1px at 25% 40%, rgba(255,255,255,0.5) 50%, transparent 50%), radial-gradient(1.5px 1.5px at 65% 75%, rgba(255,255,255,0.7) 50%, transparent 50%);
+            pointer-events:none;
+            z-index:0;
+            animation: twinkle 3.5s ease-in-out infinite alternate;
+        }
+        body::after {
+            content: '';
+            position: fixed;
+            top:50%; left:50%; width:80vw; height:80vw;
+            transform:translate(-50%,-50%);
+            background: radial-gradient(circle at center, rgba(255,215,0,0.04) 0%, transparent 60%);
+            pointer-events:none;
+            z-index:0;
+            animation: glowPulse 4s ease-in-out infinite;
+        }
+        @keyframes twinkle { 0%,100%{opacity:0.7;} 50%{opacity:1;} }
+        @keyframes glowPulse { 0%,100%{opacity:0.5; transform:translate(-50%,-50%) scale(1);} 50%{opacity:1; transform:translate(-50%,-50%) scale(1.2);} }
+        .game-wrapper {
+            position:relative; z-index:1;
+            display:flex; flex-direction:column; align-items:center; gap:10px;
+            padding:14px; width:100%; max-width:580px; margin:0 auto;
+        }
+        .game-title {
+            font-size:clamp(1.5rem,5vw,2.3rem); font-weight:900; letter-spacing:0.08em; color:var(--text-glow);
+            text-shadow: var(--neon-glow), 0 0 60px rgba(255,150,0,0.3); text-align:center; line-height:1.2;
+            animation: titlePulse 2.5s ease-in-out infinite;
+            background: linear-gradient(135deg, #ffd700, #ff9f1a, #ffd700);
+            -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 0 10px rgba(255,215,0,0.5));
+        }
+        @keyframes titlePulse { 0%,100%{filter:drop-shadow(0 0 10px rgba(255,215,0,0.5));} 50%{filter:drop-shadow(0 0 20px rgba(255,215,0,0.8));} }
+        .daily-banner {
+            background: rgba(255,215,0,0.15); border:1px solid rgba(255,215,0,0.4); border-radius:12px;
+            padding:6px 14px; color:#ffd700; font-size:0.75rem; font-weight:600; text-align:center; width:100%;
+            box-shadow:0 2px 8px rgba(255,215,0,0.2);
+        }
+        .mode-selector, .difficulty-selector { display:flex; gap:6px; justify-content:center; flex-wrap:wrap; }
+        .mode-btn, .diff-btn {
+            padding:5px 12px; font-size:0.7rem; font-weight:700; border-radius:16px;
+            border:1px solid rgba(255,255,255,0.2); background:rgba(30,30,55,0.8); color:rgba(255,255,255,0.7);
+            cursor:pointer; transition:all 0.2s ease;
+        }
+        .mode-btn.active, .diff-btn.active { background:var(--accent-gold); color:#1a1a2e; border-color:var(--accent-gold); box-shadow:0 0 12px rgba(255,215,0,0.5); }
+        .mode-btn.disabled, .diff-btn.disabled { pointer-events:none; opacity:0.5; }
+        .info-bar {
+            display:flex; justify-content:space-between; align-items:center; width:100%; gap:4px; flex-wrap:wrap;
+            background:var(--bg-panel); border-radius:16px; padding:8px 12px; border:var(--panel-border);
+            box-shadow:var(--card-shadow); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+        }
+        .info-item { display:flex; flex-direction:column; align-items:center; gap:2px; min-width:42px; position:relative; contain:layout style; }
+        .info-item:not(:last-child)::after { content:''; position:absolute; right:-3px; top:25%; height:50%; width:1px; background:rgba(255,255,255,0.1); }
+        .info-label { font-size:0.55rem; text-transform:uppercase; letter-spacing:0.08em; color:rgba(255,255,255,0.6); font-weight:700; }
+        .info-value { font-size:clamp(0.9rem,2.5vw,1.2rem); font-weight:800; color:var(--text-primary); transition:all 0.2s ease; text-shadow:0 2px 8px rgba(0,0,0,0.5); }
+        .info-value.score { color:var(--accent-gold); text-shadow:0 0 10px rgba(255,215,0,0.6); }
+        .info-value.timer { color:var(--accent-green); }
+        .info-value.timer.urgent { color:var(--accent-red); animation:timerBlink 0.5s ease-in-out infinite; }
+        @keyframes timerBlink { 0%,100%{opacity:1; text-shadow:0 0 10px rgba(255,59,59,0.8);} 50%{opacity:0.3;} }
+        .info-value.combo { color:var(--accent-purple); font-size:clamp(0.8rem,2.2vw,1rem); }
+        .info-value.combo.active { color:#ff6b35; text-shadow:0 0 12px rgba(255,107,53,0.9); transform:scale(1.15); }
+        .info-value.multiplier { color:var(--accent-orange); font-size:clamp(0.8rem,2.2vw,1rem); font-weight:900; }
+        .info-value.high-score { color:var(--accent-blue); font-size:clamp(0.75rem,2vw,0.9rem); }
+        .info-value.lives { color:#ff6b6b; font-size:clamp(0.85rem,2.2vw,1rem); letter-spacing:0.05em; }
+        .info-value.mode { color:#22d3ee; font-size:clamp(0.8rem,2.2vw,1rem); }
+        .combo-progress-container { width:50px; height:3px; background:rgba(255,255,255,0.1); border-radius:2px; margin-top:2px; overflow:hidden; }
+        .combo-progress { height:100%; width:0%; background:linear-gradient(90deg, #ff6b35, #ffd700); border-radius:2px; transition:width 0.2s ease-out; }
+        .combo-progress.warning { background:#ff3b3b; animation:warningBlink 0.3s ease-in-out infinite; }
+        @keyframes warningBlink { 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+        .timer-progress-container { width:100%; height:5px; background:rgba(255,255,255,0.08); border-radius:3px; overflow:hidden; margin-top:-4px; }
+        .timer-progress { height:100%; background:linear-gradient(90deg, #4ade80, #facc15, #ff3b3b); border-radius:3px; transition:width 0.1s linear; width:100%; }
+        .game-grid {
+            display:grid; grid-template-columns:repeat(3, var(--cell-size)); grid-template-rows:repeat(3, var(--cell-size));
+            gap:var(--grid-gap); background:var(--grid-bg); padding:var(--grid-gap); border-radius:20px;
+            border:2px solid rgba(255,255,255,0.15); box-shadow:0 15px 40px rgba(0,0,0,0.6), 0 0 20px rgba(255,215,0,0.1), inset 0 0 30px rgba(0,0,0,0.4);
+            position:relative; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+        }
+        .game-grid::before { content:''; position:absolute; top:-2px; left:-2px; right:-2px; bottom:-2px; border-radius:22px; background:linear-gradient(135deg, rgba(255,215,0,0.3), transparent 30%, transparent 70%, rgba(255,215,0,0.3)); z-index:-1; filter:blur(4px); opacity:0.6; }
+        .grid-row { display:contents; }
+        .cell { position:relative; border-radius:12px; overflow:hidden; background:radial-gradient(circle at 30% 20%, rgba(255,255,255,0.05) 0%, transparent 60%); cursor:default; display:flex; align-items:flex-end; justify-content:center; transition:background 0.2s ease; contain:layout style; }
+        .cell-number { position:absolute; bottom:3px; right:5px; font-size:0.5rem; font-weight:700; color:rgba(255,255,255,0.2); pointer-events:none; z-index:5; opacity:0; transition:opacity 0.3s ease; }
+        .game-grid:focus-within .cell-number, .keyboard-mode .cell-number { opacity:1; }
+        @media (hover:hover) { .cell:hover { background:radial-gradient(circle at 30% 20%, rgba(255,255,255,0.1) 0%, transparent 60%); } .cell:hover .cell-number { opacity:1; } }
+        .hole { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); width:var(--hole-width); height:var(--hole-height); background:var(--hole-dark); border-radius:50%; box-shadow:inset 0 6px 15px rgba(0,0,0,0.9), inset 0 -2px 8px rgba(0,0,0,0.7), 0 0 15px rgba(0,0,0,0.7); z-index:1; }
+        .hole::before { content:''; position:absolute; top:5%; left:10%; width:80%; height:60%; background:radial-gradient(ellipse at center, rgba(255,255,255,0.12) 0%, transparent 70%); border-radius:50%; pointer-events:none; }
+        .hole::after { content:''; position:absolute; bottom:-3px; left:50%; transform:translateX(-50%); width:90%; height:5px; background:radial-gradient(ellipse at center, rgba(0,0,0,0.8) 0%, transparent 70%); border-radius:50%; pointer-events:none; }
+        .monster {
+            position:absolute; bottom:10px; left:50%; transform:translateX(-50%) translateY(120%) scale(0.3);
+            font-size:var(--monster-size); z-index:2; cursor:pointer; pointer-events:none; opacity:0;
+            transition:transform 0.25s cubic-bezier(0.34,1.56,0.64,1), opacity 0.2s ease, filter 0.2s ease;
+            will-change:transform, opacity, filter; filter:drop-shadow(0 8px 16px rgba(0,0,0,0.6));
+            line-height:1; text-align:center; animation:none; outline:none; -webkit-tap-highlight-color:transparent;
+            contain:layout style; tabindex:-1;
+        }
+        .monster:focus-visible { outline:3px solid #ffd700; outline-offset:2px; }
+        .monster.active { transform:translateX(-50%) translateY(0) scale(1); opacity:1; pointer-events:auto; animation:monsterBounce 0.3s cubic-bezier(0.34,1.56,0.64,1); filter:drop-shadow(0 8px 16px rgba(0,0,0,0.7)) drop-shadow(0 0 14px rgba(255,215,0,0.3)); }
+        @keyframes monsterBounce { 0%{transform:translateX(-50%) translateY(100%) scale(0.2); opacity:0;} 60%{transform:translateX(-50%) translateY(-8%) scale(1.08); opacity:1;} 100%{transform:translateX(-50%) translateY(0) scale(1);} }
+        .monster.disappearing { transform:translateX(-50%) translateY(120%) scale(0.2); opacity:0; pointer-events:none; transition:transform var(--disappear-duration) cubic-bezier(0.5,0,0.75,0), opacity var(--disappear-duration) ease; }
+        .monster.hit { transform:translateX(-50%) translateY(-25%) scale(0); opacity:0; pointer-events:none; transition:transform var(--disappear-duration) cubic-bezier(0.5,0,0.75,0), opacity var(--disappear-duration) ease; filter:drop-shadow(0 0 30px rgba(255,255,255,0.9)) !important; }
+        .monster[data-type="skull"].active { animation:monsterBounce 0.3s cubic-bezier(0.34,1.56,0.64,1), skullGlow 0.5s ease-in-out infinite alternate; filter:drop-shadow(0 0 20px rgba(255,0,0,0.8)) drop-shadow(0 8px 16px rgba(0,0,0,0.7)); }
+        @keyframes skullGlow { 0%{filter:drop-shadow(0 0 10px rgba(255,0,0,0.6)) drop-shadow(0 8px 16px rgba(0,0,0,0.7));} 100%{filter:drop-shadow(0 0 25px rgba(255,0,0,1)) drop-shadow(0 8px 16px rgba(0,0,0,0.7));} }
+        .monster[data-type="golden_goblin"].active { animation:monsterBounce 0.3s cubic-bezier(0.34,1.56,0.64,1), goldenGlow 0.4s ease-in-out infinite alternate; filter:drop-shadow(0 0 20px rgba(255,215,0,0.9)) drop-shadow(0 8px 16px rgba(0,0,0,0.7)); }
+        @keyframes goldenGlow { 0%{filter:drop-shadow(0 0 10px rgba(255,215,0,0.8)) drop-shadow(0 8px 16px rgba(0,0,0,0.7));} 100%{filter:drop-shadow(0 0 30px rgba(255,215,0,1)) drop-shadow(0 8px 16px rgba(0,0,0,0.7));} }
+        .monster[data-type="healer"].active { animation:monsterBounce 0.3s cubic-bezier(0.34,1.56,0.64,1), healerGlow 0.6s ease-in-out infinite alternate; filter:drop-shadow(0 0 15px rgba(74,222,128,0.9)) drop-shadow(0 8px 16px rgba(0,0,0,0.7)); }
+        @keyframes healerGlow { 0%{filter:drop-shadow(0 0 8px rgba(74,222,128,0.7)) drop-shadow(0 8px 16px rgba(0,0,0,0.7));} 100%{filter:drop-shadow(0 0 22px rgba(74,222,128,1)) drop-shadow(0 8px 16px rgba(0,0,0,0.7));} }
+        .monster[data-type="shield"].active { filter:drop-shadow(0 0 15px rgba(96,165,250,0.9)) drop-shadow(0 8px 16px rgba(0,0,0,0.7)); animation:shieldPulse 0.5s ease-in-out infinite alternate; }
+        @keyframes shieldPulse { 0%{filter:drop-shadow(0 0 10px rgba(96,165,250,0.7)) drop-shadow(0 8px 16px rgba(0,0,0,0.7));} 100%{filter:drop-shadow(0 0 22px rgba(96,165,250,1)) drop-shadow(0 8px 16px rgba(0,0,0,0.7));} }
+        .monster[data-type="shield"].shield-broken { animation:shieldBrokenBlink 0.3s ease-in-out 2; }
+        @keyframes shieldBrokenBlink { 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+        .monster[data-type="ghost"].active { filter:drop-shadow(0 0 20px rgba(192,132,252,0.9)) drop-shadow(0 8px 16px rgba(0,0,0,0.7)); animation:ghostFlicker 0.4s ease-in-out infinite alternate; }
+        @keyframes ghostFlicker { 0%{filter:drop-shadow(0 0 8px rgba(192,132,252,0.7));} 100%{filter:drop-shadow(0 0 28px rgba(192,132,252,1));} }
+        .monster[data-type="split"].active { filter:drop-shadow(0 0 15px rgba(255,159,26,0.9)) drop-shadow(0 8px 16px rgba(0,0,0,0.7)); }
+        .monster[data-type="split_mini"].active { font-size:calc(var(--monster-size) * 0.7); filter:drop-shadow(0 0 10px rgba(255,159,26,0.8)); }
+        .monster[data-type="bomb"].active { filter:drop-shadow(0 0 25px rgba(255,59,59,0.9)) drop-shadow(0 8px 16px rgba(0,0,0,0.7)); animation:bombPulse 0.5s ease-in-out infinite alternate; }
+        @keyframes bombPulse { 0%{filter:drop-shadow(0 0 12px rgba(255,59,59,0.8));} 100%{filter:drop-shadow(0 0 30px rgba(255,59,59,1));} }
+        .monster[data-type="item"].active { filter:drop-shadow(0 0 15px rgba(255,215,0,0.8)); }
+        .blind-mode .monster[data-type="skull"].active,
+        .blind-mode .monster[data-type="golden_goblin"].active,
+        .blind-mode .monster[data-type="healer"].active,
+        .blind-mode .monster[data-type="shield"].active,
+        .blind-mode .monster[data-type="ghost"].active,
+        .blind-mode .monster[data-type="split"].active,
+        .blind-mode .monster[data-type="bomb"].active,
+        .blind-mode .monster[data-type="split_mini"].active {
+            animation: monsterBounce 0.3s cubic-bezier(0.34,1.56,0.64,1);
+            filter: drop-shadow(0 8px 16px rgba(0,0,0,0.7));
+            font-size: var(--monster-size);
+        }
+        .monster.skull-warning::before { content:'❗'; position:absolute; top:-10px; left:50%; transform:translateX(-50%); font-size:0.8rem; color:#ff3b3b; animation:warningBlink 0.2s ease-in-out 3; }
+        @keyframes warningBlink { 0%,100%{opacity:1;} 50%{opacity:0;} }
+        #particleCanvas { position:fixed; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:99; mix-blend-mode:screen; }
+        .float-text { position:fixed; pointer-events:none; z-index:101; font-weight:900; font-size:clamp(1.2rem,3.5vw,1.8rem); color:#ffd700; text-shadow:0 0 15px rgba(255,215,0,0.8),0 2px 12px rgba(0,0,0,0.8); animation:floatUp 0.9s ease-out forwards; will-change:transform,opacity; letter-spacing:0.04em; contain:layout style; }
+        .float-text.negative { color:#ff3b3b; text-shadow:0 0 15px rgba(255,59,59,0.9),0 2px 12px rgba(0,0,0,0.8); }
+        .float-text.combo-bonus { color:#ff6b35; text-shadow:0 0 20px rgba(255,107,53,1),0 2px 12px rgba(0,0,0,0.8); font-size:clamp(1.5rem,4vw,2.2rem); }
+        .float-text.heal { color:#4ade80; text-shadow:0 0 15px rgba(74,222,128,0.9),0 2px 12px rgba(0,0,0,0.8); }
+        .float-text.item { color:#ffd700; text-shadow:0 0 20px rgba(255,215,0,1),0 2px 12px rgba(0,0,0,0.8); font-size:clamp(1.3rem,3.5vw,1.8rem); }
+        @keyframes floatUp { 0%{transform:translateY(0) scale(0.5); opacity:0;} 15%{transform:translateY(-15px) scale(1.15); opacity:1;} 30%{transform:translateY(-30px) scale(1); opacity:1;} 100%{transform:translateY(-100px) scale(0.8); opacity:0;} }
+        .btn { padding:10px 24px; font-size:0.9rem; font-weight:800; letter-spacing:0.08em; border:none; border-radius:40px; cursor:pointer; transition:all 0.3s cubic-bezier(0.34,1.56,0.64,1); text-transform:uppercase; color:#1a1a2e; background:linear-gradient(135deg,#ffd700,#ffb700); box-shadow:0 6px 25px rgba(255,215,0,0.5),0 2px 10px rgba(0,0,0,0.4); position:relative; overflow:hidden; border:1px solid rgba(255,255,255,0.3); }
+        .btn::after { content:''; position:absolute; top:-50%; left:-50%; width:200%; height:200%; background:radial-gradient(circle, rgba(255,255,255,0.4) 0%, transparent 60%); opacity:0; transition:opacity 0.4s; }
+        .btn:hover::after { opacity:1; }
+        .btn:hover { transform:translateY(-2px) scale(1.02); box-shadow:0 10px 30px rgba(255,215,0,0.7),0 4px 15px rgba(0,0,0,0.4); }
+        .btn:active { transform:translateY(1px) scale(0.95); }
+        .btn.pause-btn { background:linear-gradient(135deg,#a855f7,#7c3aed); box-shadow:0 6px 25px rgba(168,85,247,0.5); color:white; padding:6px 14px; font-size:0.7rem; min-width:70px; }
+        .btn.end-btn { background:linear-gradient(135deg,#ef4444,#dc2626); box-shadow:0 6px 25px rgba(239,68,68,0.5); color:white; padding:6px 14px; font-size:0.7rem; min-width:70px; }
+        .btn.help-btn { background:linear-gradient(135deg,#60a5fa,#3b82f6); box-shadow:0 6px 25px rgba(96,165,250,0.5); color:white; padding:6px 14px; font-size:0.7rem; min-width:70px; }
+        .keyboard-hint { font-size:0.65rem; color:rgba(255,255,255,0.4); text-align:center; letter-spacing:0.05em; }
+        .overlay { position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.8); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); display:flex; justify-content:center; align-items:center; z-index:200; animation:fadeIn 0.3s ease; }
+        @keyframes fadeIn { from{opacity:0;} to{opacity:1;} }
+        .overlay-content { background:rgba(30,30,55,0.95); border-radius:30px; padding:30px 25px; text-align:center; max-width:420px; width:90%; border:2px solid rgba(255,215,0,0.4); box-shadow:0 25px 70px rgba(0,0,0,0.7),0 0 50px rgba(255,215,0,0.2); animation:popIn 0.5s cubic-bezier(0.34,1.56,0.64,1); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); position:relative; }
+        @keyframes popIn { from{transform:scale(0.7); opacity:0;} to{transform:scale(1); opacity:1;} }
+        .overlay-title { font-size:2rem; font-weight:900; color:var(--text-glow); margin-bottom:8px; text-shadow:0 0 25px rgba(255,215,0,0.8); background:linear-gradient(135deg,#ffd700,#ff9f1a); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
+        .overlay-subtitle { font-size:0.9rem; color:rgba(255,255,255,0.7); margin-bottom:12px; font-weight:500; }
+        .overlay-score { font-size:3rem; font-weight:900; color:#fff; margin:8px 0; text-shadow:0 0 30px rgba(255,215,0,0.7); letter-spacing:0.04em; }
+        .overlay-high-score { font-size:1rem; color:var(--accent-blue); margin-bottom:4px; font-weight:700; text-shadow:0 0 10px rgba(96,165,250,0.6); }
+        .overlay-high-score.new-record { color:#ff6b35; animation:newRecordPulse 0.8s ease-in-out infinite; font-weight:800; }
+        @keyframes newRecordPulse { 0%,100%{transform:scale(1);} 50%{transform:scale(1.08);} }
+        .overlay-stats { margin:12px 0; text-align:left; font-size:0.85rem; color:rgba(255,255,255,0.8); background:rgba(0,0,0,0.3); border-radius:12px; padding:10px 14px; display:grid; grid-template-columns:1fr 1fr; gap:4px; }
+        .stat-item { display:flex; justify-content:space-between; }
+        .overlay .btn { margin-top:16px; font-size:1rem; padding:12px 34px; }
+        .close-btn { position:absolute; top:15px; right:20px; background:none; border:none; color:rgba(255,255,255,0.6); font-size:1.5rem; cursor:pointer; transition:color 0.2s; }
+        .close-btn:hover { color:#fff; }
+        .sound-toggle { position:fixed; top:20px; right:20px; z-index:50; background:rgba(30,30,55,0.8); border:1px solid rgba(255,255,255,0.2); border-radius:50%; width:48px; height:48px; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:1.5rem; color:white; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); transition:all 0.2s ease; box-shadow:0 4px 15px rgba(0,0,0,0.3); border:none; }
+        .sound-toggle:hover { transform:scale(1.1); background:rgba(50,50,80,0.9); }
+        .volume-slider-container { position:fixed; bottom:20px; left:20px; z-index:50; background:rgba(30,30,55,0.8); border:1px solid rgba(255,255,255,0.2); border-radius:12px; padding:8px; display:flex; align-items:center; gap:6px; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); box-shadow:0 4px 15px rgba(0,0,0,0.3); }
+        .volume-slider { width:80px; cursor:pointer; }
+        .screen-flash { position:fixed; top:0; left:0; right:0; bottom:0; pointer-events:none; z-index:150; opacity:0; transition:opacity 0.08s ease; mix-blend-mode:screen; }
+        .screen-flash.red { background:radial-gradient(ellipse at center, rgba(255,0,0,0.3) 0%, transparent 70%); }
+        .screen-flash.gold { background:radial-gradient(ellipse at center, rgba(255,215,0,0.25) 0%, transparent 70%); }
+        .screen-flash.green { background:radial-gradient(ellipse at center, rgba(74,222,128,0.25) 0%, transparent 70%); }
+        .screen-flash.blue { background:radial-gradient(ellipse at center, rgba(96,165,250,0.25) 0%, transparent 70%); }
+        .screen-flash.show { opacity:1; transition:opacity 0.05s ease; }
+        .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+        .hidden { display:none !important; }
+        .achievement-banner {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(30,30,55,0.95);
+            border: 2px solid #ffd700;
+            border-radius: 30px;
+            padding: 10px 25px;
+            color: #ffd700;
+            font-weight: 800;
+            font-size: 1rem;
+            z-index: 300;
+            animation: slideDown 0.5s ease-out, fadeOut 0.5s ease-in 2.5s forwards;
+            pointer-events: none;
+            box-shadow: 0 10px 30px rgba(255,215,0,0.5);
+            will-change: transform, opacity;
+            width: max-content;
+            max-width: 90vw;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        @keyframes slideDown {
+            from { opacity: 0; transform: translateX(-50%) translateY(-50px); }
+            to { opacity: 1; transform: translateX(-50%) translateY(0); }
+        }
+        @keyframes fadeOut {
+            to { opacity: 0; }
+        }
+        .task-bar { display:flex; gap:8px; justify-content:center; font-size:0.7rem; color:rgba(255,255,255,0.7); width:100%; flex-wrap:wrap; }
+        .task-item { background:rgba(30,30,55,0.8); padding:4px 10px; border-radius:12px; }
+        @media (max-width:400px) {
+            :root { --cell-size:clamp(80px,26vw,105px); --grid-gap:6px; --monster-size:clamp(42px,12vw,55px); --hole-width:clamp(60px,18vw,80px); --hole-height:clamp(20px,7vw,28px); }
+            .game-wrapper { gap:8px; padding:10px; }
+            .info-bar { padding:6px 10px; border-radius:14px; gap:3px; }
+            .btn { padding:8px 20px; font-size:0.85rem; }
+            .btn.pause-btn, .btn.end-btn, .btn.help-btn { padding:6px 12px; font-size:0.7rem; min-width:60px; }
+        }
+        @media (min-width:600px) {
+            :root { --cell-size:170px; --grid-gap:18px; --monster-size:82px; --hole-width:110px; --hole-height:38px; }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="particleCanvas"></canvas>
+    <div class="game-wrapper" id="gameWrapper">
+        <div class="game-title">🦖 怪兽大作战 V8</div>
+        <div class="daily-banner" id="dailyBanner">📅 今日挑战：加载中...</div>
+        <div class="mode-selector" id="modeSelector">
+            <button class="mode-btn active" data-mode="classic">经典</button>
+            <button class="mode-btn" data-mode="survival">生存</button>
+            <button class="mode-btn" data-mode="challenge">挑战</button>
+            <button class="mode-btn" data-mode="endless">无尽连击</button>
+        </div>
+        <div class="difficulty-selector" id="difficultySelector">
+            <button class="diff-btn" data-diff="easy">简单</button>
+            <button class="diff-btn active" data-diff="normal">普通</button>
+            <button class="diff-btn" data-diff="hard">困难</button>
+        </div>
+        <div class="info-bar" id="infoBar">
+            <div class="info-item">
+                <span class="info-label">得分</span>
+                <span class="info-value score" id="scoreDisplay">0</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">时间</span>
+                <span class="info-value timer" id="timerDisplay">60</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">连击</span>
+                <span class="info-value combo" id="comboDisplay">0</span>
+                <div class="combo-progress-container"><div class="combo-progress" id="comboProgress"></div></div>
+            </div>
+            <div class="info-item">
+                <span class="info-label">倍率</span>
+                <span class="info-value multiplier" id="multiplierDisplay">1.0x</span>
+            </div>
+            <div class="info-item" id="livesItem">
+                <span class="info-label">生命</span>
+                <span class="info-value lives" id="livesDisplay">❤️❤️❤️</span>
+            </div>
+            <div class="info-item" id="energyItem" style="display:none;">
+                <span class="info-label">能量</span>
+                <span class="info-value" id="energyDisplay">0%</span>
+                <div class="combo-progress-container"><div class="combo-progress" id="energyBar" style="width:0%;"></div></div>
+            </div>
+            <div class="info-item">
+                <span class="info-label">最高</span>
+                <span class="info-value high-score" id="highScoreDisplay">0</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">模式</span>
+                <span class="info-value mode" id="modeDisplay">经典</span>
+            </div>
+        </div>
+        <div class="timer-progress-container">
+            <div class="timer-progress" id="timerProgress"></div>
+        </div>
+        <div class="game-grid" id="gameGrid" role="grid" aria-label="游戏区域，3x3网格"></div>
+        <div class="keyboard-hint">💡 键盘数字键 1-9 可击打对应位置怪物（小键盘布局：789/456/123）</div>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;">
+            <button class="btn" id="startBtn">开始游戏</button>
+            <button class="btn pause-btn hidden" id="pauseBtn">⏸ 暂停</button>
+            <button class="btn end-btn hidden" id="endBtn">🏁 结束</button>
+            <button class="btn help-btn" id="helpBtn">❓ 帮助</button>
+        </div>
+        <div class="task-bar" id="taskBar"></div>
+    </div>
+    <div class="overlay hidden" id="overlay">
+        <div class="overlay-content">
+            <button class="close-btn" id="closeOverlayBtn">✕</button>
+            <div class="overlay-title" id="overlayTitle">🎮 游戏结束</div>
+            <div class="overlay-subtitle">你的最终得分</div>
+            <div class="overlay-score" id="finalScore">0</div>
+            <div class="overlay-high-score" id="highScoreMessage">最高分：0</div>
+            <div class="overlay-stats" id="statsContainer"></div>
+            <button class="btn" id="restartBtn">再来一局</button>
+        </div>
+    </div>
+    <div class="overlay hidden" id="helpOverlay">
+        <div class="overlay-content">
+            <div class="overlay-title">📖 游戏说明</div>
+            <div class="overlay-stats" style="text-align:left; color:rgba(255,255,255,0.9);">
+                <div>👆 点击/触摸击打怪物</div>
+                <div>⌨️ 数字键1-9对应格子（小键盘布局）</div>
+                <div>⏯️ P键暂停，R键重开，Enter/Space开始</div>
+                <div>💀 骷髅：扣分并减生命</div>
+                <div>💚 治疗怪：回复生命或能量</div>
+                <div>👺 黄金哥布林：+50分</div>
+                <div>🛡️ 护盾怪：需点击两次</div>
+                <div>👻 幽灵怪：出现时间极短，高分</div>
+                <div>🔀 分裂怪：被击中后分裂</div>
+                <div>💣 炸弹怪：爆炸清除3x3范围</div>
+                <div>🔨 道具：锤子、闪电等</div>
+                <div>🔥 连击倍率：5/10/15连击 1.5x/2.0x/2.5x</div>
+                <div>🎮 模式：经典、生存、挑战、无尽连击</div>
+                <div>🕐 挑战模式下时间沙漏变为加分道具</div>
+                <div>⚡ 闪电道具不计入挑战波次进度</div>
+            </div>
+            <button class="btn" id="closeHelpBtn">知道了</button>
+        </div>
+    </div>
+    <div class="screen-flash red" id="flashRed"></div>
+    <div class="screen-flash gold" id="flashGold"></div>
+    <div class="screen-flash green" id="flashGreen"></div>
+    <div class="screen-flash blue" id="flashBlue"></div>
+    <button class="sound-toggle" id="soundToggle" aria-label="切换音效">🔊</button>
+    <div class="volume-slider-container">
+        <span style="color:white;font-size:0.8rem;">🔉</span>
+        <input type="range" class="volume-slider" id="volumeSlider" min="0" max="100" value="100">
+    </div>
+    <div id="srAnnouncer" class="sr-only" aria-live="polite"></div>
+
+    <script>
+    (function() {
+        // ==================== 常量配置 ====================
+        const CONFIG = {
+            GAME_DURATION: 60,
+            COMBO_TIMEOUT: 1500,
+            CELL_COUNT: 9,
+            DISAPPEAR_DURATION: 200,
+            INITIAL_SPAWN_DELAYS: [300, 600, 900],
+            MAX_PARTICLES: 200,
+            MAX_SOUND_CONCURRENT: 4,
+            PAUSE_COMBO_GRACE: 5000,
+            SKULL_WARNING_DURATION: 600,
+            SCORE_SCALE_DURATION: 150,
+            END_DELAY: 500,
+            COMBO_MULTIPLIERS: [
+                { threshold: 5, multiplier: 1.5 },
+                { threshold: 10, multiplier: 2.0 },
+                { threshold: 15, multiplier: 2.5 }
+            ],
+            MONSTER_TYPES: {
+                alien: { emoji: '👾', score: 10, color: '#4ade80', weight: 30, particles: 12, sound: 'hit', aria: '外星人，+10分' },
+                demon: { emoji: '👹', score: 20, color: '#ff6b35', weight: 20, particles: 16, sound: 'hit', aria: '恶魔，+20分' },
+                robot: { emoji: '🤖', score: 30, color: '#60a5fa', weight: 12, particles: 20, sound: 'hit', aria: '机器人，+30分' },
+                skull: { emoji: '💀', score: -15, color: '#ef4444', weight: 6, particles: 10, sound: 'skull', aria: '骷髅，-15分，扣1生命' },
+                golden_goblin: { emoji: '👺', score: 50, color: '#ffd700', weight: 5, particles: 25, sound: 'golden', aria: '黄金哥布林，+50分' },
+                healer: { emoji: '💚', score: 0, color: '#4ade80', weight: 8, particles: 8, sound: 'heal', heal: 1, aria: '治疗怪物，回复1生命' },
+                shield: { emoji: '🛡️', score: 15, color: '#60a5fa', weight: 6, particles: 12, sound: 'hit', shield: true, aria: '护盾怪，需点击两次' },
+                ghost: { emoji: '👻', score: 40, color: '#c084fc', weight: 4, particles: 15, sound: 'hit', ghost: true, aria: '幽灵怪，出现时间极短' },
+                split: { emoji: '🔀', score: 10, color: '#ff9f1a', weight: 5, particles: 10, sound: 'hit', split: true, aria: '分裂怪，被击中后分裂' },
+                split_mini: { emoji: '🔸', score: 5, color: '#ff9f1a', weight: 0, particles: 6, sound: 'hit', aria: '分裂小怪，+5分' },
+                bomb: { emoji: '💣', score: 0, color: '#ff3b3b', weight: 3, particles: 20, sound: 'hit', bomb: true, aria: '炸弹怪，爆炸清除3x3范围' }
+            },
+            ITEMS: {
+                hammer: { emoji: '🔨', name: '锤子', desc: '3秒内一次点击消灭任何怪物', duration: 3000 },
+                lightning: { emoji: '⚡', name: '闪电', desc: '立即清除所有怪物', duration: 0 },
+                time: { emoji: '🕐', name: '时间沙漏', desc: '增加游戏时间5秒', duration: 0 },
+                life: { emoji: '❤️', name: '额外生命', desc: '恢复1点生命', duration: 0 }
+            },
+            COMBO_BONUSES: [
+                { threshold: 3, bonus: 5 },
+                { threshold: 5, bonus: 10 },
+                { threshold: 8, bonus: 20 },
+                { threshold: 12, bonus: 35 },
+                { threshold: 16, bonus: 50 }
+            ],
+            DIFFICULTIES: {
+                easy: { initialSpawnInterval: 900, minSpawnInterval: 400, initialMonsterLifetime: 2200, minMonsterLifetime: 1200, skullWeight: 3, maxLives: 5, label: '简单' },
+                normal: { initialSpawnInterval: 700, minSpawnInterval: 260, initialMonsterLifetime: 1800, minMonsterLifetime: 850, skullWeight: 6, maxLives: 3, label: '普通' },
+                hard: { initialSpawnInterval: 500, minSpawnInterval: 180, initialMonsterLifetime: 1400, minMonsterLifetime: 600, skullWeight: 10, maxLives: 2, label: '困难' }
+            },
+            ACHIEVEMENTS: {
+                combo10: { name: '连击大师', check: (s) => s.maxCombo >= 10 },
+                noDamage: { name: '无伤通关', check: (s) => s.endTime > 0 && s.damageTaken === 0 && (s.endTime - s.startTime) >= 30000 },
+                kill20: { name: '怪物猎人', check: (s) => s.totalKills >= 20 },
+                score1000: { name: '千分达人', check: (s) => s.finalScore >= 1000 }
+            },
+            DAILY_CHALLENGES: [
+                { id: 'skull_double', name: '骷髅加倍', desc: '骷髅出现概率翻倍', apply: () => { skullWeight = baseSkullWeight * 2; } },
+                { id: 'healer_disable', name: '治疗失效', desc: '治疗怪不再回复生命', apply: () => { healerDisabled = true; } },
+                { id: 'double_score', name: '分数翻倍', desc: '所有得分×2', apply: () => { scoreMultiplier = 2; } },
+                { id: 'speed_up', name: '怪物加速', desc: '怪物生成间隔缩短20%', apply: () => { initialSpawnInterval *= 0.8; minSpawnInterval *= 0.8; } },
+                { id: 'short_life', name: '怪物短命', desc: '怪物存活时间缩短30%', apply: () => { initialMonsterLifetime *= 0.7; minMonsterLifetime *= 0.7; } },
+                { id: 'golden_rain', name: '黄金雨', desc: '黄金哥布林概率提升3倍', apply: () => { goldenWeight *= 3; } },
+                { id: 'no_skull', name: '骷髅禁区', desc: '骷髅不会出现，其他分数减半', apply: () => { skullWeight = 0; scoreMultiplier *= 0.5; } },
+                { id: 'healer_frenzy', name: '治疗狂潮', desc: '治疗怪概率翻倍，治疗量+1', apply: () => { healerWeight *= 2; healerHealAmount = 2; } },
+                { id: 'extreme_speed', name: '极速模式', desc: '存活时间减半，生成间隔缩短40%', apply: () => { initialMonsterLifetime *= 0.5; minMonsterLifetime *= 0.5; initialSpawnInterval *= 0.6; minSpawnInterval *= 0.6; } },
+                { id: 'blind_mode', name: '盲打模式', desc: '怪物只显示颜色不显示表情', apply: () => { blindMode = true; } },
+                { id: 'master_mode', name: '地鼠大师', desc: '所有怪物分数固定为20，频率提升', apply: () => { masterMode = true; initialSpawnInterval *= 0.8; minSpawnInterval *= 0.8; } },
+                { id: 'shield_fest', name: '护盾狂欢', desc: '护盾怪出现概率翻倍', apply: () => { shieldWeight *= 2; } }
+            ]
+        };
+
+        // ==================== DOM 元素 ====================
+        const gameGrid = document.getElementById('gameGrid');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const timerDisplay = document.getElementById('timerDisplay');
+        const comboDisplay = document.getElementById('comboDisplay');
+        const multiplierDisplay = document.getElementById('multiplierDisplay');
+        const comboProgress = document.getElementById('comboProgress');
+        const livesDisplay = document.getElementById('livesDisplay');
+        const highScoreDisplay = document.getElementById('highScoreDisplay');
+        const timerProgress = document.getElementById('timerProgress');
+        const startBtn = document.getElementById('startBtn');
+        const pauseBtn = document.getElementById('pauseBtn');
+        const endBtn = document.getElementById('endBtn');
+        const helpBtn = document.getElementById('helpBtn');
+        const overlay = document.getElementById('overlay');
+        const helpOverlay = document.getElementById('helpOverlay');
+        const finalScoreEl = document.getElementById('finalScore');
+        const highScoreMessage = document.getElementById('highScoreMessage');
+        const statsContainer = document.getElementById('statsContainer');
+        const restartBtn = document.getElementById('restartBtn');
+        const closeHelpBtn = document.getElementById('closeHelpBtn');
+        const closeOverlayBtn = document.getElementById('closeOverlayBtn');
+        const overlayTitle = document.getElementById('overlayTitle');
+        const flashRed = document.getElementById('flashRed');
+        const flashGold = document.getElementById('flashGold');
+        const flashGreen = document.getElementById('flashGreen');
+        const flashBlue = document.getElementById('flashBlue');
+        const soundToggle = document.getElementById('soundToggle');
+        const volumeSlider = document.getElementById('volumeSlider');
+        const particleCanvas = document.getElementById('particleCanvas');
+        const srAnnouncer = document.getElementById('srAnnouncer');
+        const difficultySelector = document.getElementById('difficultySelector');
+        const modeSelector = document.getElementById('modeSelector');
+        const dailyBanner = document.getElementById('dailyBanner');
+        const modeDisplay = document.getElementById('modeDisplay');
+        const taskBar = document.getElementById('taskBar');
+        const livesItem = document.getElementById('livesItem');
+        const energyItem = document.getElementById('energyItem');
+        const energyDisplay = document.getElementById('energyDisplay');
+        const energyBar = document.getElementById('energyBar');
+
+        // ==================== 粒子系统 ====================
+        const Particles = {
+            ctx: particleCanvas.getContext('2d'),
+            particles: [],
+            pool: [],
+            frameId: null,
+            maxParticles: CONFIG.MAX_PARTICLES,
+            resize() { particleCanvas.width = window.innerWidth; particleCanvas.height = window.innerHeight; },
+            getParticle() { if (this.pool.length > 0) return this.pool.pop(); return { x:0, y:0, dx:0, dy:0, size:3, color:'#fff', life:0, maxLife:500, active:false }; },
+            release(p) { p.active = false; if (this.pool.length < this.maxParticles) this.pool.push(p); },
+            spawn(cx, cy, color, count) {
+                for (let i = 0; i < count; i++) {
+                    if (this.particles.length >= this.maxParticles) { const oldest = this.particles.shift(); if (oldest) this.release(oldest); }
+                    const p = this.getParticle();
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = 1 + Math.random() * 4;
+                    const size = 2 + Math.random() * 4;
+                    p.x = cx; p.y = cy; p.dx = Math.cos(angle) * speed; p.dy = Math.sin(angle) * speed - 1.5;
+                    p.size = size; p.color = color; p.life = 0; p.maxLife = 400 + Math.random() * 400; p.active = true;
+                    this.particles.push(p);
+                }
+                this.ensureLoop();
+            },
+            ensureLoop() { if (this.frameId === null && this.particles.length > 0) { this.frameId = requestAnimationFrame((t) => this.animate(t)); } },
+            animate(timestamp) {
+                this.ctx.clearRect(0, 0, particleCanvas.width, particleCanvas.height);
+                for (let i = this.particles.length - 1; i >= 0; i--) {
+                    const p = this.particles[i]; if (!p.active) continue;
+                    p.life += 16; if (p.life >= p.maxLife) { this.release(p); this.particles.splice(i, 1); continue; }
+                    p.x += p.dx; p.y += p.dy; p.dy += 0.06;
+                    const alpha = 1 - (p.life / p.maxLife);
+                    this.ctx.globalAlpha = alpha; this.ctx.fillStyle = p.color; this.ctx.shadowColor = p.color; this.ctx.shadowBlur = 8;
+                    this.ctx.beginPath(); this.ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); this.ctx.fill();
+                }
+                this.ctx.globalAlpha = 1; this.ctx.shadowBlur = 0;
+                if (this.particles.length > 0) { this.frameId = requestAnimationFrame((t) => this.animate(t)); } else { this.frameId = null; }
+            }
+        };
+        Particles.resize();
+        window.addEventListener('resize', () => Particles.resize());
+
+        // ==================== 音效系统 ====================
+        const AudioManager = {
+            ctx: null, enabled: true, volume: 1, activeSounds: 0, maxConcurrent: CONFIG.MAX_SOUND_CONCURRENT,
+            init() { if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.ctx = null; } } if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
+            setVolume(v) { this.volume = v; },
+            playTone(freq, duration, type='sine', volume=0.2) {
+                if (!this.ctx || !this.enabled || this.volume === 0) return;
+                if (this.activeSounds >= this.maxConcurrent) return;
+                this.activeSounds++;
+                let counted = false;
+                const dec = () => { if(!counted) { counted=true; this.activeSounds--; } };
+                try {
+                    const osc = this.ctx.createOscillator(); const gain = this.ctx.createGain();
+                    osc.type = type; osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                    gain.gain.setValueAtTime(volume * this.volume, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                    osc.connect(gain); gain.connect(this.ctx.destination);
+                    osc.start(this.ctx.currentTime); osc.stop(this.ctx.currentTime + duration);
+                    osc.onended = dec; setTimeout(dec, duration * 1000 + 100);
+                } catch (e) { dec(); }
+            },
+            playHit(type) {
+                if (!this.enabled || this.volume === 0) return;
+                if (type === 'skull') { this.playTone(180,0.25,'sawtooth',0.25); this.playTone(120,0.3,'square',0.18); }
+                else if (type === 'robot') { this.playTone(880,0.12,'sine',0.22); setTimeout(()=>this.playTone(1320,0.15,'sine',0.2),80); }
+                else if (type === 'demon') { this.playTone(550,0.14,'triangle',0.24); setTimeout(()=>this.playTone(700,0.1,'sine',0.2),60); }
+                else if (type === 'golden_goblin') { this.playTone(1200,0.15,'sine',0.25); setTimeout(()=>this.playTone(1800,0.2,'sine',0.22),100); setTimeout(()=>this.playTone(2400,0.15,'sine',0.2),200); }
+                else if (type === 'healer') { this.playTone(600,0.1,'sine',0.2); setTimeout(()=>this.playTone(800,0.12,'sine',0.22),80); }
+                else if (type === 'shield') { this.playTone(400,0.15,'square',0.2); }
+                else if (type === 'ghost') { this.playTone(1000,0.1,'sine',0.18); }
+                else if (type === 'split') { this.playTone(500,0.1,'triangle',0.2); }
+                else if (type === 'bomb') { this.playTone(150,0.3,'sawtooth',0.25); }
+                else { this.playTone(700,0.1,'sine',0.22); setTimeout(()=>this.playTone(950,0.08,'sine',0.18),40); }
+            },
+            playItem() { this.playTone(800,0.15,'sine',0.25); setTimeout(()=>this.playTone(1000,0.2,'sine',0.3),100); },
+            playCombo(c) { const base=400+c*60; this.playTone(base,0.1,'sine',0.15); setTimeout(()=>this.playTone(base*1.25,0.08,'sine',0.14),50); setTimeout(()=>this.playTone(base*1.5,0.1,'sine',0.13),100); },
+            playGameOver() { this.playTone(400,0.3,'sawtooth',0.15); setTimeout(()=>this.playTone(300,0.3,'sawtooth',0.14),200); setTimeout(()=>this.playTone(200,0.4,'sawtooth',0.12),400); setTimeout(()=>this.playTone(100,0.5,'sawtooth',0.1),600); },
+            playStart() { this.playTone(500,0.12,'sine',0.2); setTimeout(()=>this.playTone(700,0.12,'sine',0.2),100); setTimeout(()=>this.playTone(900,0.15,'sine',0.22),200); },
+            playPause() { this.playTone(400,0.08,'sine',0.15); setTimeout(()=>this.playTone(300,0.08,'sine',0.15),80); },
+            vibrate(p) { if(navigator.vibrate) { try{navigator.vibrate(p);}catch(e){} } }
+        };
+
+        // ==================== 存储管理 ====================
+        const Storage = {
+            KEYS: {
+                highScore: 'monsterGameHighScore_v8',
+                achievements: 'monsterGameAchievements_v8',
+                career: 'monsterGameCareerStats_v8',
+                volume: 'monsterGameVolume_v8',
+                soundEnabled: 'monsterGameSoundEnabled_v8'
+            },
+            loadRaw(key) { try { return localStorage.getItem(key); } catch (e) { return null; } },
+            saveRaw(key, value) { try { localStorage.setItem(key, value); } catch (e) {} },
+            removeKey(key) { try { localStorage.removeItem(key); } catch (e) {} },
+            loadNumber(key, fallback) { const raw = this.loadRaw(key); if (raw === null) return fallback; const num = parseInt(raw, 10); return isNaN(num) ? fallback : num; },
+            saveNumber(key, value) { this.saveRaw(key, String(value)); },
+            loadBoolean(key, fallback) { const raw = this.loadRaw(key); if (raw === null) return fallback; return raw === 'true' || raw === '1'; },
+            saveBoolean(key, value) { this.saveRaw(key, value ? 'true' : 'false'); },
+            loadObject(key, fallback) { try { const raw = this.loadRaw(key); if (raw === null) return fallback; return JSON.parse(raw); } catch (e) { return fallback; } },
+            saveObject(key, value) { try { this.saveRaw(key, JSON.stringify(value)); } catch (e) {} },
+            loadHighScore() { return this.loadNumber(this.KEYS.highScore, 0); },
+            saveHighScore(score) { const cur = this.loadHighScore(); if (score > cur) { this.saveNumber(this.KEYS.highScore, score); return true; } return false; },
+            loadAchievements() { return this.loadObject(this.KEYS.achievements, {}); },
+            saveAchievements(ach) { this.saveObject(this.KEYS.achievements, ach); },
+            loadCareer() { return this.loadObject(this.KEYS.career, { totalKills:0, games:0, maxCombo:0, totalHeals:0 }); },
+            saveCareer(career) { this.saveObject(this.KEYS.career, career); },
+            loadVolume() { return this.loadNumber(this.KEYS.volume, 100); },
+            saveVolume(vol) { this.saveNumber(this.KEYS.volume, vol); },
+            loadSoundEnabled() { return this.loadBoolean(this.KEYS.soundEnabled, true); },
+            saveSoundEnabled(enabled) { this.saveBoolean(this.KEYS.soundEnabled, enabled); },
+            migrateData() {
+                const oldKeys = [
+                    { highScore: 'monsterGameHighScore_v7', achievements: 'monsterGameAchievements_v7', career: 'monsterGameCareerStats_v7' },
+                    { highScore: 'monsterGameHighScore_v5', achievements: 'monsterGameAchievements_v5', career: 'monsterGameCareerStats_v5' },
+                    { highScore: 'monsterGameHighScore_v4', achievements: 'monsterGameAchievements_v4', career: 'monsterGameCareerStats_v4' },
+                    { highScore: 'monsterGameHighScore_v3', achievements: 'monsterGameAchievements_v3', career: 'monsterGameCareerStats_v3' }
+                ];
+                for (const old of oldKeys) {
+                    const oldHigh = this.loadRaw(old.highScore);
+                    if (oldHigh !== null) {
+                        const num = parseInt(oldHigh, 10);
+                        if (!isNaN(num) && num > this.loadHighScore()) this.saveHighScore(num);
+                        this.removeKey(old.highScore);
+                    }
+                    const oldAch = this.loadObject(old.achievements, null);
+                    if (oldAch !== null && typeof oldAch === 'object') {
+                        this.saveAchievements({ ...oldAch, ...this.loadAchievements() });
+                        this.removeKey(old.achievements);
+                    }
+                    const oldCareer = this.loadObject(old.career, null);
+                    if (oldCareer !== null && typeof oldCareer === 'object') {
+                        const current = this.loadCareer();
+                        this.saveCareer({ ...current, ...oldCareer });
+                        this.removeKey(old.career);
+                    }
+                }
+            }
+        };
+
+        // ==================== 游戏状态 ====================
+        const CellState = { IDLE: 'idle', ACTIVE: 'active', DISAPPEARING: 'disappearing' };
+        let cells = [];
+        let keyToCellIndex = {};
+        let score = 0;
+        let highScore = Storage.loadHighScore();
+        let timeLeft = CONFIG.GAME_DURATION;
+        let combo = 0;
+        let lastHitGameTime = 0;
+        let lives = 3;
+        let maxLives = 3;
+        let gameRunning = false;
+        let gamePaused = false;
+        let currentDifficulty = 'normal';
+        let currentMode = 'classic';
+        let gameTime = 0;
+        let lastFrameTime = 0;
+        let animFrameId = null;
+        let nextSpawnGameTime = 0;
+        let initialSpawnInterval = 700;
+        let minSpawnInterval = 260;
+        let initialMonsterLifetime = 1800;
+        let minMonsterLifetime = 850;
+        let skullWeight = 6;
+        let baseSkullWeight = 6;
+        let healerDisabled = false;
+        let scoreMultiplier = 1;
+        let goldenWeight = 5;
+        let healerWeight = 8;
+        let shieldWeight = 6;
+        let healerHealAmount = 1;
+        let blindMode = false;
+        let masterMode = false;
+        let initialSpawnIndex = 0;
+        let initialSpawnsRemaining = 0;
+        let pauseStartTime = 0;
+        let stats = { totalKills:0, maxCombo:0, damageTaken:0, heals:0, finalScore:0, startTime:0, endTime:0 };
+        let achievementsUnlocked = Storage.loadAchievements();
+        let careerStats = Storage.loadCareer();
+
+        let dailyChallenge = null;
+        let hammerActive = false;
+        let hammerEndTime = 0;
+        let survivalTime = 0;
+        let challengeWave = 1;
+        let challengeTarget = 5;
+        let challengeKills = 0;
+        const challengeMaxWaves = 10;
+        const challengeWaveTime = 30;
+        let energy = 0;
+        const energyMax = 100;
+
+        // ==================== 横幅队列 ====================
+        const bannerQueue = [];
+        let bannerShowing = false;
+        function showBanner(text, duration = 4000) { bannerQueue.push({ text, duration }); processBannerQueue(); }
+        function clearBannerQueue() { bannerQueue.length = 0; bannerShowing = false; document.querySelectorAll('.achievement-banner').forEach(el => el.remove()); }
+        function processBannerQueue() {
+            if (bannerShowing || bannerQueue.length === 0) return;
+            bannerShowing = true;
+            const { text, duration } = bannerQueue.shift();
+            const banner = document.createElement('div');
+            banner.className = 'achievement-banner';
+            banner.textContent = text;
+            document.body.appendChild(banner);
+            setTimeout(() => { banner.remove(); bannerShowing = false; processBannerQueue(); }, duration);
+        }
+        function announce(message) { srAnnouncer.textContent = message; }
+
+        // ==================== 每日挑战 ====================
+        function initDailyChallenge() {
+            const now = new Date();
+            const dateStr = now.toISOString().slice(0, 10);
+            let seed = 0;
+            for (let i = 0; i < dateStr.length; i++) { seed = (seed * 31 + dateStr.charCodeAt(i)) % 1000000007; }
+            const challengeList = CONFIG.DAILY_CHALLENGES;
+            dailyChallenge = challengeList[seed % challengeList.length];
+            dailyBanner.textContent = `📅 今日挑战：${dailyChallenge.name} - ${dailyChallenge.desc}`;
+        }
+        function applyDailyChallengeToConfig() {
+            const baseDiff = CONFIG.DIFFICULTIES[currentDifficulty];
+            initialSpawnInterval = baseDiff.initialSpawnInterval;
+            minSpawnInterval = baseDiff.minSpawnInterval;
+            initialMonsterLifetime = baseDiff.initialMonsterLifetime;
+            minMonsterLifetime = baseDiff.minMonsterLifetime;
+            skullWeight = baseDiff.skullWeight;
+            baseSkullWeight = baseDiff.skullWeight;
+            maxLives = baseDiff.maxLives;
+            healerDisabled = false;
+            scoreMultiplier = 1;
+            goldenWeight = CONFIG.MONSTER_TYPES.golden_goblin.weight;
+            healerWeight = CONFIG.MONSTER_TYPES.healer.weight;
+            shieldWeight = CONFIG.MONSTER_TYPES.shield.weight;
+            healerHealAmount = 1;
+            blindMode = false;
+            masterMode = false;
+            dailyChallenge.apply();
+        }
+
+        // ==================== 网格管理 ====================
+        function initGrid() {
+            gameGrid.innerHTML = '';
+            cells = [];
+            keyToCellIndex = {};
+            for (let row = 0; row < 3; row++) {
+                const rowEl = document.createElement('div');
+                rowEl.className = 'grid-row';
+                rowEl.setAttribute('role', 'row');
+                for (let col = 0; col < 3; col++) {
+                    const index = row * 3 + col;
+                    const keyNumber = (2 - row) * 3 + col + 1;
+                    const cellEl = document.createElement('div');
+                    cellEl.className = 'cell';
+                    cellEl.dataset.index = index;
+                    cellEl.setAttribute('role', 'gridcell');
+                    cellEl.setAttribute('aria-rowindex', row + 1);
+                    cellEl.setAttribute('aria-colindex', col + 1);
+                    cellEl.setAttribute('aria-label', `格子 ${keyNumber}`);
+                    const holeEl = document.createElement('div');
+                    holeEl.className = 'hole';
+                    const monsterEl = document.createElement('div');
+                    monsterEl.className = 'monster';
+                    monsterEl.setAttribute('role', 'button');
+                    monsterEl.setAttribute('tabindex', '-1');
+                    monsterEl.dataset.type = '';
+                    monsterEl.textContent = '';
+                    monsterEl.style.pointerEvents = 'none';
+                    const numberEl = document.createElement('span');
+                    numberEl.className = 'cell-number';
+                    numberEl.textContent = keyNumber;
+                    cellEl.appendChild(holeEl);
+                    cellEl.appendChild(monsterEl);
+                    cellEl.appendChild(numberEl);
+                    rowEl.appendChild(cellEl);
+                    const cellObj = {
+                        element: cellEl,
+                        monsterEl: monsterEl,
+                        monsterType: null,
+                        state: CellState.IDLE,
+                        expireGameTime: 0,
+                        disappearEndGameTime: 0,
+                        keyNumber: keyNumber,
+                        shieldBroken: false,
+                        isItem: false,
+                        itemType: null
+                    };
+                    cells.push(cellObj);
+                    keyToCellIndex[keyNumber] = index;
+                }
+                gameGrid.appendChild(rowEl);
+            }
+        }
+        function getAvailableCells() { return cells.filter(c => c.state === CellState.IDLE); }
+        function getRandomMonsterType() {
+            const types = Object.entries(CONFIG.MONSTER_TYPES);
+            let totalWeight = 0;
+            for (const [name, t] of types) {
+                if (name === 'split_mini') continue;
+                if (name === 'skull') totalWeight += skullWeight;
+                else if (name === 'golden_goblin') totalWeight += goldenWeight;
+                else if (name === 'healer') totalWeight += healerWeight;
+                else if (name === 'shield') totalWeight += shieldWeight;
+                else totalWeight += t.weight;
+            }
+            let roll = Math.random() * totalWeight;
+            for (const [name, t] of types) {
+                if (name === 'split_mini') continue;
+                let effectiveWeight = t.weight;
+                if (name === 'skull') effectiveWeight = skullWeight;
+                else if (name === 'golden_goblin') effectiveWeight = goldenWeight;
+                else if (name === 'healer') effectiveWeight = healerWeight;
+                else if (name === 'shield') effectiveWeight = shieldWeight;
+                roll -= effectiveWeight;
+                if (roll <= 0) return name;
+            }
+            return 'alien';
+        }
+        function spawnMonster() {
+            if (!gameRunning || gamePaused) return;
+            const available = getAvailableCells();
+            if (available.length === 0) { advanceSpawnSchedule(); return; }
+            const cell = available[Math.floor(Math.random() * available.length)];
+            if (Math.random() < 0.05) {
+                spawnItem(cell);
+                nextSpawnGameTime = gameTime + 100;
+                return;
+            }
+            const type = getRandomMonsterType();
+            const typeInfo = CONFIG.MONSTER_TYPES[type];
+            cell.monsterType = type;
+            cell.isItem = false;
+            cell.itemType = null;
+            cell.shieldBroken = false;
+            cell.monsterEl.dataset.type = type;
+            cell.monsterEl.textContent = blindMode ? '❓' : typeInfo.emoji;
+            cell.monsterEl.setAttribute('aria-label', typeInfo.aria);
+            cell.monsterEl.className = 'monster active';
+            cell.monsterEl.style.pointerEvents = 'auto';
+            cell.monsterEl.setAttribute('tabindex', '0');
+            cell.state = CellState.ACTIVE;
+            let lifetime = getCurrentMonsterLifetime();
+            if (type === 'ghost') { lifetime = 800; }
+            cell.expireGameTime = gameTime + lifetime;
+            if (type === 'skull') {
+                cell.monsterEl.classList.add('skull-warning');
+                setTimeout(() => cell.monsterEl.classList.remove('skull-warning'), CONFIG.SKULL_WARNING_DURATION);
+            }
+            advanceSpawnSchedule();
+        }
+        function spawnItem(cell) {
+            const itemTypes = Object.keys(CONFIG.ITEMS);
+            const itemType = itemTypes[Math.floor(Math.random() * itemTypes.length)];
+            const itemInfo = CONFIG.ITEMS[itemType];
+            cell.monsterType = 'item';
+            cell.isItem = true;
+            cell.itemType = itemType;
+            cell.shieldBroken = false;
+            cell.monsterEl.dataset.type = 'item';
+            cell.monsterEl.textContent = itemInfo.emoji;
+            cell.monsterEl.setAttribute('aria-label', `道具：${itemInfo.name}`);
+            cell.monsterEl.className = 'monster active';
+            cell.monsterEl.style.pointerEvents = 'auto';
+            cell.monsterEl.setAttribute('tabindex', '0');
+            cell.state = CellState.ACTIVE;
+            cell.expireGameTime = gameTime + 3000;
+        }
+        function advanceSpawnSchedule() {
+            if (initialSpawnsRemaining > 0) {
+                initialSpawnsRemaining--;
+                if (initialSpawnsRemaining > 0) {
+                    const currentDelay = CONFIG.INITIAL_SPAWN_DELAYS[initialSpawnIndex];
+                    const nextDelay = CONFIG.INITIAL_SPAWN_DELAYS[initialSpawnIndex + 1];
+                    nextSpawnGameTime = gameTime + (nextDelay - currentDelay);
+                    initialSpawnIndex++;
+                } else { nextSpawnGameTime = gameTime + getCurrentSpawnInterval(); }
+            } else { nextSpawnGameTime = gameTime + getCurrentSpawnInterval(); }
+        }
+        function getCurrentSpawnInterval() {
+            const progress = (currentMode === 'survival') ? Math.min(1, survivalTime / 120) : 1 - (timeLeft / CONFIG.GAME_DURATION);
+            const baseInterval = initialSpawnInterval - (initialSpawnInterval - minSpawnInterval) * progress;
+            if (currentMode === 'challenge') { return baseInterval * (1 - challengeWave * 0.03); }
+            return baseInterval;
+        }
+        function getCurrentMonsterLifetime() {
+            const progress = (currentMode === 'survival') ? Math.min(1, survivalTime / 120) : 1 - (timeLeft / CONFIG.GAME_DURATION);
+            return initialMonsterLifetime - (initialMonsterLifetime - minMonsterLifetime) * progress;
+        }
+        function expireMonster(cell) {
+            if (cell.state !== CellState.ACTIVE) return;
+            if (cell.monsterType !== 'skull' && !cell.isItem && currentMode !== 'endless') { combo = 0; updateComboDisplay(); }
+            cell.monsterEl.className = 'monster disappearing';
+            cell.monsterEl.style.pointerEvents = 'none';
+            cell.monsterEl.setAttribute('tabindex', '-1');
+            cell.state = CellState.DISAPPEARING;
+            cell.disappearEndGameTime = gameTime + CONFIG.DISAPPEAR_DURATION;
+        }
+        function clearCell(cell) {
+            cell.monsterEl.textContent = '';
+            cell.monsterEl.dataset.type = '';
+            cell.monsterEl.className = 'monster';
+            cell.monsterEl.style.pointerEvents = 'none';
+            cell.monsterEl.removeAttribute('aria-label');
+            cell.monsterEl.setAttribute('tabindex', '-1');
+            cell.monsterType = null;
+            cell.isItem = false;
+            cell.itemType = null;
+            cell.shieldBroken = false;
+            cell.state = CellState.IDLE;
+            cell.expireGameTime = 0;
+            cell.disappearEndGameTime = 0;
+        }
+
+        // ==================== 成就系统 ====================
+        function checkAchievements() {
+            const achievements = CONFIG.ACHIEVEMENTS;
+            let newUnlock = false;
+            for (const [id, ach] of Object.entries(achievements)) {
+                if (!achievementsUnlocked[id] && ach.check(stats)) {
+                    achievementsUnlocked[id] = true;
+                    showBanner(`🏆 解锁成就：${ach.name}`, 5000);
+                    AudioManager.playCombo(10);
+                    newUnlock = true;
+                }
+            }
+            if (newUnlock) Storage.saveAchievements(achievementsUnlocked);
+        }
+
+        // ==================== 连击倍率 ====================
+        function getComboMultiplier() {
+            let mult = 1;
+            for (const m of CONFIG.COMBO_MULTIPLIERS) {
+                if (combo >= m.threshold) mult = m.multiplier;
+            }
+            return mult;
+        }
+        function updateMultiplierDisplay() {
+            const mult = getComboMultiplier();
+            multiplierDisplay.textContent = mult.toFixed(1) + 'x';
+            multiplierDisplay.style.color = mult > 1 ? '#ff6b35' : 'var(--accent-orange)';
+        }
+
+        // ==================== 道具系统 ====================
+        function applyItem(cell) {
+            const itemType = cell.itemType;
+            const itemInfo = CONFIG.ITEMS[itemType];
+            AudioManager.playItem();
+            showFloatText(cell, `${itemInfo.emoji}`, false, false, false, true);
+            switch (itemType) {
+                case 'hammer':
+                    hammerActive = true; hammerEndTime = gameTime + itemInfo.duration;
+                    break;
+                case 'lightning':
+                    let count = 0;
+                    for (const c of cells) {
+                        if (c.state === CellState.ACTIVE && !c.isItem) {
+                            if (c.monsterType === 'skull') {
+                                stats.totalKills++;
+                            } else {
+                                score += (CONFIG.MONSTER_TYPES[c.monsterType]?.score || 10) * scoreMultiplier;
+                                stats.totalKills++;
+                            }
+                            count++;
+                            triggerHitEffects(c, CONFIG.MONSTER_TYPES[c.monsterType] || CONFIG.MONSTER_TYPES.alien);
+                            monsterHitAnimation(c);
+                        }
+                    }
+                    if (count > 0) { updateScoreDisplay(); }
+                    break;
+                case 'time':
+                    if (currentMode === 'challenge') {
+                        const bonusPoints = 30 * scoreMultiplier;
+                        score += bonusPoints;
+                        updateScoreDisplay();
+                        showFloatText(cell, `+${bonusPoints}分`, false, false);
+                    } else {
+                        timeLeft = Math.min(CONFIG.GAME_DURATION, timeLeft + 5);
+                        updateTimerDisplay();
+                    }
+                    break;
+                case 'life':
+                    if (lives < maxLives) { lives++; updateLivesDisplay(); }
+                    else { score += 20 * scoreMultiplier; updateScoreDisplay(); }
+                    break;
+            }
+            triggerHitEffects(cell, { color: '#ffd700', particles: 15 });
+            monsterHitAnimation(cell);
+        }
+
+        // ==================== 统一粒子效果 ====================
+        function triggerHitEffects(cell, typeInfo) {
+            const rect = cell.monsterEl.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            Particles.spawn(cx, cy, typeInfo.color || '#ffd700', typeInfo.particles || 10);
+        }
+
+        // ==================== 怪物点击处理 ====================
+        function handleMonsterClick(cell) {
+            if (!gameRunning || gamePaused) return;
+            if (cell.state !== CellState.ACTIVE) return;
+            if (cell.isItem) { applyItem(cell); return; }
+            if (!cell.monsterType) return;
+
+            const monsterType = cell.monsterType;
+            const typeInfo = CONFIG.MONSTER_TYPES[monsterType];
+            const now = gameTime;
+            const comboMultiplier = getComboMultiplier();
+
+            if (hammerActive) {
+                if (monsterType === 'skull') {
+                    showFloatText(cell, '💀 清除', false, false);
+                } else {
+                    const totalScore = (typeInfo.score || 10) * scoreMultiplier * comboMultiplier;
+                    score += totalScore;
+                    showFloatText(cell, `+${totalScore}`, false, false);
+                }
+                stats.totalKills++;
+                if (currentMode === 'challenge') { challengeKills++; updateChallengeProgress(); }
+                updateScoreDisplay();
+                triggerHitEffects(cell, typeInfo);
+                monsterHitAnimation(cell);
+                return;
+            }
+
+            if (monsterType === 'bomb') {
+                const index = cells.indexOf(cell);
+                const row = Math.floor(index / 3);
+                const col = index % 3;
+
+                stats.totalKills++;
+                if (currentMode === 'challenge') { challengeKills++; }
+
+                let cleared = 0;
+                for (let r = row - 1; r <= row + 1; r++) {
+                    for (let c = col - 1; c <= col + 1; c++) {
+                        if (r === row && c === col) continue;
+                        if (r >= 0 && r < 3 && c >= 0 && c < 3) {
+                            const targetCell = cells[r * 3 + c];
+                            if (targetCell.state === CellState.ACTIVE && !targetCell.isItem) {
+                                if (targetCell.monsterType !== 'skull') {
+                                    score += (CONFIG.MONSTER_TYPES[targetCell.monsterType]?.score || 10) * scoreMultiplier * comboMultiplier;
+                                }
+                                stats.totalKills++;
+                                if (currentMode === 'challenge') { challengeKills++; }
+                                cleared++;
+                                triggerHitEffects(targetCell, CONFIG.MONSTER_TYPES[targetCell.monsterType] || typeInfo);
+                                monsterHitAnimation(targetCell);
+                            }
+                        }
+                    }
+                }
+                if (currentMode === 'challenge') { updateChallengeProgress(); }
+                if (cleared > 0) { updateScoreDisplay(); }
+                triggerHitEffects(cell, typeInfo);
+                monsterHitAnimation(cell);
+                return;
+            }
+
+            if (monsterType === 'skull') {
+                combo = 0;
+                updateComboDisplay();
+                if (currentMode === 'endless') {
+                    lives--;
+                    stats.damageTaken++;
+                    updateLivesDisplay();
+                    if (lives <= 0) {
+                        stats.totalKills++;
+                        updateScoreDisplay();
+                        triggerHitEffects(cell, typeInfo);
+                        endGame();
+                        monsterHitAnimation(cell);
+                        return;
+                    }
+                } else {
+                    const penalty = typeInfo.score * scoreMultiplier;
+                    score += penalty;
+                    if (score < 0) score = 0;
+                    lives--;
+                    stats.damageTaken++;
+                    updateLivesDisplay();
+                    showFloatText(cell, penalty, true);
+                    announce(`生命减一，剩余 ${lives}`);
+                    if (lives <= 0) {
+                        stats.totalKills++;
+                        updateScoreDisplay();
+                        triggerHitEffects(cell, typeInfo);
+                        endGame();
+                        monsterHitAnimation(cell);
+                        return;
+                    }
+                }
+                stats.totalKills++;
+                if (currentMode === 'challenge') { challengeKills++; updateChallengeProgress(); }
+                updateScoreDisplay();
+                triggerHitEffects(cell, typeInfo);
+                monsterHitAnimation(cell);
+                return;
+            }
+
+            if (monsterType === 'shield') {
+                if (!cell.shieldBroken) {
+                    cell.shieldBroken = true;
+                    cell.monsterEl.classList.add('shield-broken');
+                    AudioManager.playHit('shield');
+                    showFloatText(cell, '🛡️ 护盾破裂', false, false);
+                    setTimeout(() => cell.monsterEl.classList.remove('shield-broken'), 600);
+                    return;
+                } else {
+                    const totalScore = typeInfo.score * scoreMultiplier * comboMultiplier;
+                    score += totalScore;
+                    if (now - lastHitGameTime <= CONFIG.COMBO_TIMEOUT && combo > 0) combo++; else combo = 1;
+                    lastHitGameTime = now;
+                    if (combo > stats.maxCombo) stats.maxCombo = combo;
+                    stats.totalKills++;
+                    if (currentMode === 'challenge') { challengeKills++; updateChallengeProgress(); }
+                    updateComboDisplay();
+                    updateMultiplierDisplay();
+                    updateScoreDisplay();
+                    triggerHitEffects(cell, typeInfo);
+                    monsterHitAnimation(cell);
+                    return;
+                }
+            }
+
+            if (monsterType === 'split') {
+                const totalScore = typeInfo.score * scoreMultiplier * comboMultiplier;
+                score += totalScore;
+                if (now - lastHitGameTime <= CONFIG.COMBO_TIMEOUT && combo > 0) combo++; else combo = 1;
+                lastHitGameTime = now;
+                if (combo > stats.maxCombo) stats.maxCombo = combo;
+                stats.totalKills++;
+                if (currentMode === 'challenge') { challengeKills++; updateChallengeProgress(); }
+                updateComboDisplay();
+                updateMultiplierDisplay();
+                updateScoreDisplay();
+                triggerHitEffects(cell, typeInfo);
+                monsterHitAnimation(cell);
+                const index = cells.indexOf(cell);
+                const row = Math.floor(index / 3);
+                const col = index % 3;
+                const neighbors = [];
+                if (col > 0) neighbors.push(index - 1);
+                if (col < 2) neighbors.push(index + 1);
+                if (row > 0) neighbors.push(index - 3);
+                if (row < 2) neighbors.push(index + 3);
+                let spawned = 0;
+                for (const ni of neighbors) {
+                    if (spawned >= 2) break;
+                    const target = cells[ni];
+                    if (target.state === CellState.IDLE) {
+                        target.monsterType = 'split_mini';
+                        target.isItem = false;
+                        target.itemType = null;
+                        target.shieldBroken = false;
+                        target.monsterEl.dataset.type = 'split_mini';
+                        target.monsterEl.textContent = blindMode ? '❓' : '🔸';
+                        target.monsterEl.setAttribute('aria-label', '分裂小怪，+5分');
+                        target.monsterEl.className = 'monster active';
+                        target.monsterEl.style.pointerEvents = 'auto';
+                        target.monsterEl.setAttribute('tabindex', '0');
+                        target.state = CellState.ACTIVE;
+                        target.expireGameTime = gameTime + 1500;
+                        spawned++;
+                    }
+                }
+                return;
+            }
+
+            if (monsterType === 'split_mini') {
+                const totalScore = CONFIG.MONSTER_TYPES.split_mini.score * scoreMultiplier * comboMultiplier;
+                score += totalScore;
+                if (now - lastHitGameTime <= CONFIG.COMBO_TIMEOUT && combo > 0) combo++; else combo = 1;
+                lastHitGameTime = now;
+                if (combo > stats.maxCombo) stats.maxCombo = combo;
+                stats.totalKills++;
+                if (currentMode === 'challenge') { challengeKills++; updateChallengeProgress(); }
+                updateComboDisplay();
+                updateMultiplierDisplay();
+                updateScoreDisplay();
+                triggerHitEffects(cell, { color: '#ff9f1a', particles: 6 });
+                monsterHitAnimation(cell);
+                return;
+            }
+
+            if (monsterType === 'healer') {
+                if (currentMode === 'endless') {
+                    energy = Math.min(energyMax, energy + 20);
+                    updateEnergyDisplay();
+                    showFloatText(cell, '+20能量', false, false, true);
+                } else {
+                    applyHealerEffect(cell, typeInfo);
+                }
+                stats.totalKills++;
+                if (currentMode === 'challenge') { challengeKills++; updateChallengeProgress(); }
+                triggerHitEffects(cell, typeInfo);
+                monsterHitAnimation(cell);
+                return;
+            }
+
+            // 普通怪物
+            if (now - lastHitGameTime <= CONFIG.COMBO_TIMEOUT && combo > 0) combo++; else combo = 1;
+            lastHitGameTime = now;
+            if (combo > stats.maxCombo) stats.maxCombo = combo;
+            let bonus = 0;
+            for (const b of CONFIG.COMBO_BONUSES) { if (combo >= b.threshold) bonus = Math.max(bonus, b.bonus); }
+            let baseScore = typeInfo.score;
+            if (masterMode && monsterType !== 'skull' && monsterType !== 'golden_goblin' && monsterType !== 'healer') {
+                baseScore = 20;
+            }
+            const totalScore = (baseScore + bonus) * scoreMultiplier * comboMultiplier;
+            score += totalScore;
+            stats.totalKills++;
+            if (currentMode === 'endless') {
+                energy = Math.min(energyMax, energy + 10);
+                updateEnergyDisplay();
+                if (energy >= energyMax) {
+                    const bonusReward = 100 * comboMultiplier;
+                    score += bonusReward;
+                    combo = 0;
+                    energy = 0;
+                    updateEnergyDisplay();
+                    updateComboDisplay();
+                    updateMultiplierDisplay();
+                }
+            }
+            if (bonus > 0) { showFloatText(cell, `+${totalScore}`, false, true); } else { showFloatText(cell, `+${totalScore}`, false, false); }
+            AudioManager.playHit(monsterType);
+            if (combo >= 3) { AudioManager.playCombo(combo); if (monsterType !== 'healer') triggerFlash('gold'); }
+            if (monsterType === 'golden_goblin') AudioManager.vibrate([20,50,20]); else AudioManager.vibrate(10);
+            updateComboDisplay();
+            updateMultiplierDisplay();
+            updateScoreDisplay();
+            if (currentMode === 'challenge') { challengeKills++; updateChallengeProgress(); }
+            triggerHitEffects(cell, typeInfo);
+            monsterHitAnimation(cell);
+        }
+
+        function applyHealerEffect(cell, typeInfo) {
+            if (healerDisabled) {
+                const points = 10 * scoreMultiplier * getComboMultiplier();
+                score += points;
+            } else {
+                if (lives < maxLives) {
+                    lives = Math.min(maxLives, lives + Math.floor(healerHealAmount));
+                    stats.heals++;
+                    updateLivesDisplay();
+                    showFloatText(cell, '+❤️', false, false, true);
+                    triggerFlash('green');
+                    AudioManager.vibrate(10);
+                } else {
+                    const points = 10 * scoreMultiplier * getComboMultiplier();
+                    score += points;
+                }
+            }
+            AudioManager.playHit('healer');
+            updateScoreDisplay();
+        }
+
+        function monsterHitAnimation(cell) {
+            if (cell.state === CellState.DISAPPEARING) return;
+            cell.monsterEl.className = 'monster hit';
+            cell.monsterEl.style.pointerEvents = 'none';
+            cell.monsterEl.setAttribute('tabindex', '-1');
+            cell.state = CellState.DISAPPEARING;
+            cell.disappearEndGameTime = gameTime + CONFIG.DISAPPEAR_DURATION;
+        }
+
+        function updateChallengeProgress() {
+            let advanced = 0;
+            while (challengeKills >= challengeTarget && gameRunning) {
+                if (challengeWave >= challengeMaxWaves) {
+                    showBanner(`🎉 恭喜通关！`);
+                    endGame(true);
+                    return;
+                }
+                challengeKills -= challengeTarget;
+                challengeWave++;
+                challengeTarget = Math.min(50, Math.ceil(challengeTarget + 5));
+                advanced++;
+            }
+            if (advanced > 0) {
+                timeLeft = challengeWaveTime;
+                if (advanced === 1) {
+                    showBanner(`✅ 第${challengeWave - 1}波完成！第${challengeWave}波目标：击打 ${challengeTarget} 个怪物（${challengeWaveTime}秒）`);
+                } else {
+                    showBanner(`✅ 连续完成 ${advanced} 波！当前第${challengeWave}波目标：击打 ${challengeTarget} 个怪物（${challengeWaveTime}秒）`);
+                }
+                updateTimerDisplay();
+            }
+            taskBar.textContent = `第 ${challengeWave} 波：击打 ${challengeKills}/${challengeTarget} 个怪物 | 剩余 ${Math.ceil(timeLeft)}秒`;
+        }
+
+        function updateEnergyDisplay() {
+            if (currentMode === 'endless') {
+                energyDisplay.textContent = `${Math.round(energy)}%`;
+                energyBar.style.width = energy + '%';
+            }
+        }
+
+        // ==================== UI 更新 ====================
+        function showFloatText(cell, text, isNegative=false, isBonus=false, isHeal=false, isItem=false) {
+            const rect = cell.monsterEl.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            const floatEl = document.createElement('div');
+            floatEl.className = 'float-text';
+            if (isNegative) floatEl.classList.add('negative');
+            if (isBonus) floatEl.classList.add('combo-bonus');
+            if (isHeal) floatEl.classList.add('heal');
+            if (isItem) floatEl.classList.add('item');
+            floatEl.textContent = text;
+            floatEl.style.left = x + 'px';
+            floatEl.style.top = y + 'px';
+            floatEl.style.transform = 'translateX(-50%)';
+            document.body.appendChild(floatEl);
+            setTimeout(() => { if (floatEl.parentNode) floatEl.remove(); }, 950);
+        }
+        function triggerFlash(type) {
+            const flashEl = type === 'red' ? flashRed : type === 'gold' ? flashGold : type === 'green' ? flashGreen : flashBlue;
+            flashEl.classList.add('show');
+            setTimeout(() => flashEl.classList.remove('show'), 120);
+        }
+        function updateScoreDisplay() {
+            scoreDisplay.textContent = Math.round(score);
+            scoreDisplay.style.transform = 'scale(1.25)';
+            setTimeout(() => scoreDisplay.style.transform = 'scale(1)', CONFIG.SCORE_SCALE_DURATION);
+        }
+        function updateComboDisplay() {
+            comboDisplay.textContent = combo;
+            if (combo >= 2) { comboDisplay.classList.add('active'); } else { comboDisplay.classList.remove('active'); }
+            if (combo > 0 && gameRunning && !gamePaused && currentMode !== 'endless') {
+                const elapsed = gameTime - lastHitGameTime;
+                const remain = Math.max(0, CONFIG.COMBO_TIMEOUT - elapsed);
+                const pct = (remain / CONFIG.COMBO_TIMEOUT) * 100;
+                comboProgress.style.width = pct + '%';
+                if (remain < 500) comboProgress.classList.add('warning'); else comboProgress.classList.remove('warning');
+            } else if (currentMode === 'endless') {
+                comboProgress.style.width = '0%';
+                comboProgress.classList.remove('warning');
+            } else {
+                comboProgress.style.width = '0%';
+                comboProgress.classList.remove('warning');
+            }
+        }
+        function updateLivesDisplay() {
+            let hearts = '';
+            for (let i = 0; i < maxLives; i++) hearts += i < lives ? '❤️' : '🖤';
+            livesDisplay.textContent = hearts;
+        }
+        function updateTimerDisplay() {
+            if (currentMode === 'survival') {
+                timerDisplay.textContent = Math.floor(survivalTime);
+                timerProgress.style.width = '100%';
+            } else if (currentMode === 'endless') {
+                timerDisplay.textContent = '∞';
+                timerProgress.style.width = '100%';
+            } else if (currentMode === 'challenge') {
+                timerDisplay.textContent = Math.ceil(timeLeft);
+                const progress = (timeLeft / challengeWaveTime) * 100;
+                timerProgress.style.width = progress + '%';
+            } else {
+                timerDisplay.textContent = Math.ceil(timeLeft);
+                const progress = (timeLeft / CONFIG.GAME_DURATION) * 100;
+                timerProgress.style.width = progress + '%';
+                if (timeLeft <= 10) timerDisplay.classList.add('urgent'); else timerDisplay.classList.remove('urgent');
+            }
+        }
+        function updateModeUI() {
+            if (currentMode === 'endless') {
+                livesItem.style.display = 'none';
+                energyItem.style.display = 'flex';
+                energyDisplay.textContent = '0%';
+                energyBar.style.width = '0%';
+            } else {
+                livesItem.style.display = 'flex';
+                energyItem.style.display = 'none';
+            }
+        }
+
+        // ==================== 暂停/恢复 ====================
+        function pauseGame() {
+            if (!gameRunning || gamePaused) return;
+            gamePaused = true;
+            pauseStartTime = performance.now();
+            pauseBtn.textContent = '▶ 继续';
+            AudioManager.playPause();
+            if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+            for (const cell of cells) { if (cell.state === CellState.ACTIVE) cell.monsterEl.setAttribute('tabindex', '-1'); }
+            announce('游戏已暂停');
+        }
+        function resumeGame() {
+            if (!gameRunning || !gamePaused) return;
+            const pauseElapsed = performance.now() - pauseStartTime;
+            gamePaused = false;
+            pauseBtn.textContent = '⏸ 暂停';
+            AudioManager.playStart();
+            lastFrameTime = performance.now();
+            for (const cell of cells) { if (cell.state === CellState.ACTIVE) cell.monsterEl.setAttribute('tabindex', '0'); }
+            if (pauseElapsed > CONFIG.PAUSE_COMBO_GRACE && combo > 0) { combo = 0; updateComboDisplay(); announce('暂停过久，连击中断'); } else { announce('游戏继续'); }
+            animFrameId = requestAnimationFrame(gameLoop);
+        }
+        function togglePause() { if (!gameRunning) return; if (gamePaused) resumeGame(); else pauseGame(); }
+
+        // ==================== 主游戏循环 ====================
+        function gameLoop(timestamp) {
+            if (!gameRunning || gamePaused) return;
+            try {
+                const delta = timestamp - lastFrameTime;
+                lastFrameTime = timestamp;
+                gameTime += delta;
+
+                if (currentMode === 'survival') {
+                    survivalTime += delta / 1000;
+                    updateTimerDisplay();
+                } else if (currentMode === 'classic') {
+                    timeLeft -= delta / 1000;
+                    if (timeLeft <= 0) { timeLeft = 0; updateTimerDisplay(); endGame(); return; }
+                    updateTimerDisplay();
+                } else if (currentMode === 'challenge') {
+                    timeLeft -= delta / 1000;
+                    if (timeLeft <= 0) { timeLeft = 0; updateTimerDisplay(); endGame(false, true); return; }
+                    updateTimerDisplay();
+                    taskBar.textContent = `第 ${challengeWave} 波：击打 ${challengeKills}/${challengeTarget} 个怪物 | 剩余 ${Math.ceil(timeLeft)}秒`;
+                } else if (currentMode === 'endless') {
+                    updateTimerDisplay();
+                }
+
+                if (combo > 0 && (gameTime - lastHitGameTime) > CONFIG.COMBO_TIMEOUT && currentMode !== 'endless') {
+                    combo = 0;
+                    updateComboDisplay();
+                    updateMultiplierDisplay();
+                } else {
+                    updateComboDisplay();
+                    updateMultiplierDisplay();
+                }
+
+                if (hammerActive && gameTime >= hammerEndTime) { hammerActive = false; }
+
+                for (const cell of cells) {
+                    if (cell.state === CellState.ACTIVE && cell.expireGameTime > 0 && gameTime >= cell.expireGameTime) {
+                        expireMonster(cell);
+                    } else if (cell.state === CellState.DISAPPEARING && cell.disappearEndGameTime > 0 && gameTime >= cell.disappearEndGameTime) {
+                        clearCell(cell);
+                    }
+                }
+
+                if (gameTime >= nextSpawnGameTime) { spawnMonster(); }
+
+                animFrameId = requestAnimationFrame(gameLoop);
+            } catch (error) {
+                console.error('游戏循环错误:', error);
+                if (gameRunning) animFrameId = requestAnimationFrame(gameLoop);
+            }
+        }
+
+        function startGame() {
+            applyDailyChallengeToConfig();
+            if (currentMode === 'endless') {
+                lives = 5;
+                maxLives = 5;
+                energy = 0;
+            } else {
+                lives = maxLives;
+            }
+            AudioManager.init();
+            AudioManager.playStart();
+            score = 0;
+            combo = 0;
+            lastHitGameTime = 0;
+            if (currentMode === 'survival') {
+                timeLeft = 0;
+            } else if (currentMode === 'endless') {
+                timeLeft = 0;
+            } else if (currentMode === 'challenge') {
+                timeLeft = challengeWaveTime;
+                challengeWave = 1;
+                challengeKills = 0;
+                challengeTarget = 5;
+            } else {
+                timeLeft = CONFIG.GAME_DURATION;
+            }
+            gameTime = 0;
+            survivalTime = 0;
+            gameRunning = true;
+            gamePaused = false;
+            hammerActive = false;
+            initialSpawnIndex = 0;
+            initialSpawnsRemaining = CONFIG.INITIAL_SPAWN_DELAYS.length;
+            nextSpawnGameTime = gameTime + CONFIG.INITIAL_SPAWN_DELAYS[0];
+            stats = { totalKills:0, maxCombo:0, damageTaken:0, heals:0, finalScore:0, startTime:Date.now(), endTime:0 };
+            for (const cell of cells) clearCell(cell);
+            updateScoreDisplay();
+            updateComboDisplay();
+            updateMultiplierDisplay();
+            updateLivesDisplay();
+            updateTimerDisplay();
+            updateModeUI();
+            if (currentMode === 'challenge') {
+                updateChallengeProgress();
+            } else {
+                taskBar.textContent = '';
+            }
+            highScoreDisplay.textContent = highScore;
+            overlay.classList.add('hidden');
+            startBtn.classList.add('hidden');
+            pauseBtn.classList.remove('hidden');
+            endBtn.classList.remove('hidden');
+            pauseBtn.textContent = '⏸ 暂停';
+            difficultySelector.querySelectorAll('.diff-btn').forEach(btn => btn.classList.add('disabled'));
+            modeSelector.querySelectorAll('.mode-btn').forEach(btn => btn.classList.add('disabled'));
+            if (blindMode) {
+                gameGrid.classList.add('blind-mode');
+            } else {
+                gameGrid.classList.remove('blind-mode');
+            }
+            lastFrameTime = performance.now();
+            animFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        function endGame(winChallenge = false, failChallenge = false) {
+            gameRunning = false;
+            if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+            clearBannerQueue();
+            for (const cell of cells) {
+                if (cell.state === CellState.ACTIVE || cell.state === CellState.DISAPPEARING) {
+                    cell.monsterEl.className = 'monster disappearing';
+                    cell.monsterEl.style.pointerEvents = 'none';
+                    cell.monsterEl.setAttribute('tabindex', '-1');
+                    setTimeout(() => clearCell(cell), CONFIG.DISAPPEAR_DURATION);
+                }
+            }
+            AudioManager.playGameOver();
+            stats.finalScore = score;
+            stats.endTime = Date.now();
+            careerStats.totalKills += stats.totalKills;
+            careerStats.games += 1;
+            if (stats.maxCombo > careerStats.maxCombo) careerStats.maxCombo = stats.maxCombo;
+            careerStats.totalHeals += stats.heals;
+            Storage.saveCareer(careerStats);
+            checkAchievements();
+            setTimeout(() => {
+                finalScoreEl.textContent = Math.round(score);
+                const isNewRecord = Storage.saveHighScore(Math.round(score));
+                highScore = Storage.loadHighScore();
+                if (isNewRecord) { highScoreMessage.textContent = `🏆 新纪录！最高分：${highScore}`; highScoreMessage.classList.add('new-record'); }
+                else { highScoreMessage.textContent = `最高分：${highScore}`; highScoreMessage.classList.remove('new-record'); }
+                statsContainer.innerHTML = `
+                    <div class="stat-item"><span>击杀总数</span><span>${stats.totalKills}</span></div>
+                    <div class="stat-item"><span>最高连击</span><span>${stats.maxCombo}</span></div>
+                    <div class="stat-item"><span>损失生命</span><span>${stats.damageTaken}</span></div>
+                    <div class="stat-item"><span>治疗次数</span><span>${stats.heals}</span></div>
+                    <div class="stat-item"><span>生涯击杀</span><span>${careerStats.totalKills}</span></div>
+                    <div class="stat-item"><span>生涯最高连击</span><span>${careerStats.maxCombo}</span></div>
+                    <div class="stat-item"><span>游戏局数</span><span>${careerStats.games}</span></div>
+                    <div class="stat-item"><span>解锁成就</span><span>${Object.values(achievementsUnlocked).filter(v => v).length}</span></div>
+                `;
+                if (winChallenge) overlayTitle.textContent = '🎉 挑战通关';
+                else if (failChallenge) overlayTitle.textContent = '挑战失败';
+                else overlayTitle.textContent = '🎮 游戏结束';
+                overlay.classList.remove('hidden');
+                startBtn.classList.add('hidden');
+                pauseBtn.classList.add('hidden');
+                endBtn.classList.add('hidden');
+                difficultySelector.querySelectorAll('.diff-btn').forEach(btn => btn.classList.remove('disabled'));
+                modeSelector.querySelectorAll('.mode-btn').forEach(btn => btn.classList.remove('disabled'));
+                gameGrid.classList.remove('blind-mode');
+            }, CONFIG.END_DELAY);
+        }
+
+        function resetGame() {
+            if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; }
+            gameRunning = false;
+            gamePaused = false;
+            clearBannerQueue();
+            for (const cell of cells) clearCell(cell);
+            score = 0;
+            combo = 0;
+            timeLeft = CONFIG.GAME_DURATION;
+            lives = maxLives;
+            updateScoreDisplay();
+            updateComboDisplay();
+            updateMultiplierDisplay();
+            updateLivesDisplay();
+            updateTimerDisplay();
+            overlay.classList.add('hidden');
+            startBtn.classList.remove('hidden');
+            pauseBtn.classList.add('hidden');
+            endBtn.classList.add('hidden');
+            difficultySelector.querySelectorAll('.diff-btn').forEach(btn => btn.classList.remove('disabled'));
+            modeSelector.querySelectorAll('.mode-btn').forEach(btn => btn.classList.remove('disabled'));
+            gameGrid.classList.remove('blind-mode');
+        }
+
+        // ==================== 事件绑定 ====================
+        function bindEvents() {
+            difficultySelector.addEventListener('click', (e) => {
+                const btn = e.target.closest('.diff-btn');
+                if (!btn || btn.classList.contains('disabled')) return;
+                currentDifficulty = btn.dataset.diff;
+                difficultySelector.querySelectorAll('.diff-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                announce(`难度切换为 ${CONFIG.DIFFICULTIES[currentDifficulty].label}`);
+                maxLives = CONFIG.DIFFICULTIES[currentDifficulty].maxLives;
+                if (!gameRunning) { lives = maxLives; updateLivesDisplay(); }
+            });
+            modeSelector.addEventListener('click', (e) => {
+                const btn = e.target.closest('.mode-btn');
+                if (!btn || btn.classList.contains('disabled')) return;
+                currentMode = btn.dataset.mode;
+                modeSelector.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                modeDisplay.textContent = btn.textContent;
+                announce(`模式切换为 ${btn.textContent}`);
+                updateModeUI();
+                if (!gameRunning) {
+                    if (currentMode === 'endless') { maxLives = 5; lives = 5; }
+                    else { maxLives = CONFIG.DIFFICULTIES[currentDifficulty].maxLives; lives = maxLives; }
+                    updateLivesDisplay();
+                }
+            });
+            startBtn.addEventListener('click', (e) => { e.preventDefault(); AudioManager.init(); resetGame(); setTimeout(() => startGame(), 50); });
+            restartBtn.addEventListener('click', (e) => { e.preventDefault(); AudioManager.init(); resetGame(); setTimeout(() => startGame(), 50); });
+            pauseBtn.addEventListener('click', (e) => { e.preventDefault(); togglePause(); });
+            endBtn.addEventListener('click', (e) => { e.preventDefault(); if (gameRunning) { if (gamePaused) { if (animFrameId) { cancelAnimationFrame(animFrameId); animFrameId = null; } } endGame(); } });
+            helpBtn.addEventListener('click', () => helpOverlay.classList.remove('hidden'));
+            closeHelpBtn.addEventListener('click', () => helpOverlay.classList.add('hidden'));
+            closeOverlayBtn.addEventListener('click', () => {
+                overlay.classList.add('hidden');
+                startBtn.classList.remove('hidden');
+                pauseBtn.classList.add('hidden');
+                endBtn.classList.add('hidden');
+                difficultySelector.querySelectorAll('.diff-btn').forEach(btn => btn.classList.remove('disabled'));
+                modeSelector.querySelectorAll('.mode-btn').forEach(btn => btn.classList.remove('disabled'));
+            });
+            gameGrid.addEventListener('pointerdown', (e) => {
+                const monsterEl = e.target.closest('.monster');
+                if (!monsterEl || !gameRunning || gamePaused) return;
+                const cellIndex = monsterEl.closest('.cell')?.dataset.index;
+                if (cellIndex !== undefined) {
+                    const cell = cells[parseInt(cellIndex, 10)];
+                    if (cell && cell.state === CellState.ACTIVE) { e.preventDefault(); handleMonsterClick(cell); }
+                }
+            });
+            gameGrid.addEventListener('touchstart', (e) => { if (e.target.closest('.monster')) e.preventDefault(); }, { passive: false });
+            document.addEventListener('keydown', (e) => {
+                if (!gameRunning || gamePaused) return;
+                const num = parseInt(e.key, 10);
+                if (num >= 1 && num <= 9) {
+                    gameGrid.classList.add('keyboard-mode');
+                    clearTimeout(gameGrid._keyboardTimeout);
+                    gameGrid._keyboardTimeout = setTimeout(() => gameGrid.classList.remove('keyboard-mode'), 2000);
+                    const cellIndex = keyToCellIndex[num];
+                    if (cellIndex !== undefined) {
+                        const cell = cells[cellIndex];
+                        if (cell && cell.state === CellState.ACTIVE) handleMonsterClick(cell);
+                    }
+                }
+                if (e.key === 'p' || e.key === 'P') { if (gameRunning) togglePause(); }
+                if (e.key === 'Enter' || e.key === ' ') { if (!gameRunning) { AudioManager.init(); resetGame(); setTimeout(() => startGame(), 50); } }
+                if (e.key === 'r' || e.key === 'R') { if (!gameRunning) { AudioManager.init(); resetGame(); setTimeout(() => startGame(), 50); } }
+            });
+            soundToggle.addEventListener('click', () => {
+                AudioManager.enabled = !AudioManager.enabled;
+                soundToggle.textContent = AudioManager.enabled ? '🔊' : '🔇';
+                soundToggle.setAttribute('aria-label', AudioManager.enabled ? '关闭音效' : '开启音效');
+                Storage.saveSoundEnabled(AudioManager.enabled);
+                if (AudioManager.enabled) { AudioManager.init(); AudioManager.playTone(600,0.08,'sine',0.1); }
+            });
+            volumeSlider.addEventListener('input', (e) => {
+                const val = parseInt(e.target.value, 10);
+                AudioManager.setVolume(val / 100);
+                Storage.saveVolume(val);
+            });
+            gameGrid.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    const monsterEl = e.target.closest('.monster');
+                    if (monsterEl && monsterEl.classList.contains('active') && gameRunning && !gamePaused) {
+                        e.preventDefault();
+                        const cellIndex = monsterEl.closest('.cell')?.dataset.index;
+                        if (cellIndex !== undefined) {
+                            const cell = cells[parseInt(cellIndex, 10)];
+                            if (cell && cell.state === CellState.ACTIVE) handleMonsterClick(cell);
+                        }
+                    }
+                }
+            });
+        }
+
+        // ==================== 初始化 ====================
+        function init() {
+            Storage.migrateData();
+            highScore = Storage.loadHighScore();
+            achievementsUnlocked = Storage.loadAchievements();
+            careerStats = Storage.loadCareer();
+            initDailyChallenge();
+            initGrid();
+            bindEvents();
+            updateScoreDisplay();
+            updateComboDisplay();
+            updateMultiplierDisplay();
+            updateLivesDisplay();
+            updateTimerDisplay();
+            updateModeUI();
+            highScoreDisplay.textContent = highScore;
+            modeDisplay.textContent = '经典';
+            AudioManager.init();
+            const savedVol = Storage.loadVolume();
+            volumeSlider.value = savedVol;
+            AudioManager.setVolume(savedVol / 100);
+            const savedSoundEnabled = Storage.loadSoundEnabled();
+            AudioManager.enabled = savedSoundEnabled;
+            soundToggle.textContent = savedSoundEnabled ? '🔊' : '🔇';
+            soundToggle.setAttribute('aria-label', savedSoundEnabled ? '关闭音效' : '开启音效');
+            applyDailyChallengeToConfig();
+            lives = maxLives;
+            updateLivesDisplay();
+        }
+
+        if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', init); } else { init(); }
+        document.addEventListener('visibilitychange', () => { if (document.hidden && gameRunning && !gamePaused) pauseGame(); });
+    })();
+    </script>
+</body>
+</html>
